@@ -139,6 +139,20 @@ static esp_err_t pulse(int us)
     else ESP_LOGE(TAG,"Servo PWM command failed: %s",esp_err_to_name(err));
     return err;
 }
+/* Idle release must preserve Live intent, command history and synchronization.
+ * This stops only the signal; the servo supply remains connected. */
+#ifdef CONFIG_THERMO_SERVO_IDLE_RELEASE
+static esp_err_t release_idle_pwm(void)
+{
+    if(!pwm)return ESP_OK;
+    esp_err_t err=ledc_stop(LEDC_LOW_SPEED_MODE,LEDC_CHANNEL_0,0);
+    if(err==ESP_OK) {
+        pwm=false;
+        event("Servo idle: PWM disabled; supply still powered; Live remains active");
+    }
+    return err;
+}
+#endif
 static void release(void)
 {
     if (pwm) {
@@ -381,6 +395,12 @@ static esp_err_t get_api(httpd_req_t *r)
         cJSON_AddBoolToObject(j,"bench_armed",armed);
         cJSON_AddNumberToObject(j,"arm_remaining_ms",!live_selected&&armed && armed_until>now_ms()?armed_until-now_ms():0);
         cJSON_AddBoolToObject(j,"pwm_active",pwm);
+#ifdef CONFIG_THERMO_SERVO_IDLE_RELEASE
+        cJSON_AddBoolToObject(j,"servo_idle_release_enabled",true);
+#else
+        cJSON_AddBoolToObject(j,"servo_idle_release_enabled",false);
+#endif
+        cJSON_AddBoolToObject(j,"servo_idle_released",live_selected&&go_active&&!pwm&&last_pulse>=500);
         cJSON_AddNumberToObject(j,"last_command_us",last_pulse);
         cJSON_AddBoolToObject(j,"position_synchronized",state.synchronized);
         cJSON_AddBoolToObject(j,"position_measured",false);
@@ -679,6 +699,10 @@ static void control_task(void *unused)
                 live_fault_stop("Live stopped: failed to persist settled dial command");
             else {
                 resume_checkpoint_settle_at=0;
+#ifdef CONFIG_THERMO_SERVO_IDLE_RELEASE
+                if(release_idle_pwm()!=ESP_OK)
+                    live_fault_stop("Live stopped: failed to disable idle servo PWM");
+#endif
                 event("Last command checkpointed after 4 seconds; physical position NOT measured");
             }
         }

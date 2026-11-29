@@ -2,6 +2,14 @@ menu "Cottage thermostat"
     config THERMO_SUPERMINI
         bool "HW-747 Super Mini 4 MB controller profile"
         default n
+    config THERMO_SERVO_IDLE_RELEASE
+        bool "Release servo PWM after automatic movement (cottage trial)"
+        default y
+        help
+            Stop the servo signal four seconds after a Live movement command.
+            Live remains active and the next movement restarts PWM. Servo power
+            stays connected; whether holding torque releases is servo dependent.
+            Manual Test/calibration continues holding its commanded position.
     config THERMO_SERVO_GPIO
         int "Servo signal GPIO"
         range 0 48
